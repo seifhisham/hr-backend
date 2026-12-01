@@ -203,7 +203,7 @@ Forgotten check-out body:
 { "type": "forgotten-check-out", "attendanceId": "attendance-uuid", "proposedCheckOut": "2026-10-04T15:00:00Z", "reason": "Forgot to check out when leaving" }
 ```
 
-The record must be owned and open. Proposed departure must be in the past and at or after recorded check-in. Only one pending/approved request per attendance record is allowed. The response includes an attendance snapshot for HR review; approval validates the current record again. If another process already closed it, approval returns 409 and the request stays pending for HR to reject.
+The record must be owned and open. Proposed departure accepts any date and time as an ISO 8601 timestamp with UTC or an explicit offset. Only one pending/approved request per attendance record is allowed. The response includes an attendance snapshot for HR review. If another process already closed the record, approval returns 409 and the request stays pending for HR to reject.
 
 Request and decision reasons require 5-500 characters. Responses include `id`, employee identity/name/code snapshot, submitted fields, `status`, `submittedAt`, `decidedAt`, `decidedBy` (reviewer name), `decisionReason`, and `attendance` (snapshot or null). HR/admin cannot decide their own request. Decisions are final; repeats return 409. Approval for inactive employees returns 409. Invalid bodies return 400; missing/non-owned attendance returns 404; access violations return 403.
 

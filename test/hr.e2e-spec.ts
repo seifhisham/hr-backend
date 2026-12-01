@@ -3474,34 +3474,43 @@ describe('HR REST API', () => {
       .expect(200);
     expect(report.body[0].status).toBe('No record');
   });
-  it('requires a daytime forgotten check-out to fall on the attendance date in Cairo', async () => {
-    const record = (
-      await submit('/api/attendance/check-in', employeeToken).expect(201)
-    ).body;
-    vi.setSystemTime(new Date('2026-10-05T08:00:00Z'));
-    employeeToken = (
+  it.each(['2026-10-04T21:30:00Z', '2026-10-04T14:00:00Z'])(
+    'accepts a daytime forgotten check-out for %s',
+    async (proposedCheckOut) => {
+      const record = (
+        await submit('/api/attendance/check-in', employeeToken).expect(201)
+      ).body;
+      vi.setSystemTime(new Date('2026-10-05T08:00:00Z'));
+      employeeToken = (
+        await request(server())
+          .post('/api/auth/login')
+          .send({ email: employee.email, password: employeePassword })
+          .expect(201)
+      ).body.token;
+      const body = {
+        type: 'forgotten-check-out',
+        attendanceId: record.id,
+        reason: 'Forgot to check out when leaving',
+      };
       await request(server())
-        .post('/api/auth/login')
-        .send({ email: employee.email, password: employeePassword })
-        .expect(201)
-    ).body.token;
-    const body = {
-      type: 'forgotten-check-out',
-      attendanceId: record.id,
-      reason: 'Forgot to check out when leaving',
-    };
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({ ...body, proposedCheckOut: '2026-10-04T21:30:00Z' })
-      .expect(400);
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({ ...body, proposedCheckOut: '2026-10-04T14:00:00Z' })
-      .expect(201);
-  });
-  it('approves forgotten check-outs atomically with the attendance correction audit', async () => {
+        .post('/api/requests')
+        .set(auth(employeeToken))
+        .send({ ...body, proposedCheckOut: '2026-10-04' })
+        .expect(400);
+      await request(server())
+        .post('/api/requests')
+        .set(auth(employeeToken))
+        .send({ ...body, proposedCheckOut })
+        .expect(201);
+    },
+  );
+  it.each([
+    '2026-10-06T06:00:00+03:00',
+    '2026-10-07T09:00:00Z',
+    '2026-10-07T03:00:00Z',
+    '2026-10-04T06:00:00Z',
+    '2026-10-05T01:30:00+03:00',
+  ])('approves and audits forgotten check-out for %s', async (timestamp) => {
     const nightShift = (
       await request(server())
         .post('/api/schedules')
@@ -3543,29 +3552,9 @@ describe('HR REST API', () => {
     const body = {
       type: 'forgotten-check-out',
       attendanceId: record.id,
-      proposedCheckOut: '2026-10-06T06:00:00+03:00',
+      proposedCheckOut: timestamp,
       reason: 'Forgot to check out when leaving',
     };
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({ ...body, proposedCheckOut: '2026-10-07T09:00:00Z' })
-      .expect(400);
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({ ...body, proposedCheckOut: '2026-10-07T03:00:00Z' })
-      .expect(400);
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({ ...body, proposedCheckOut: '2026-10-04T06:00:00Z' })
-      .expect(400);
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({ ...body, proposedCheckOut: '2026-10-05T01:30:00+03:00' })
-      .expect(400);
     const submitted = await request(server())
       .post('/api/requests')
       .set(auth(employeeToken))
@@ -3594,7 +3583,9 @@ describe('HR REST API', () => {
       .get('/api/attendance/me')
       .set(auth(employeeToken))
       .expect(200);
-    expect(after.body.records[0].checkOut).toBe('2026-10-06T03:00:00.000Z');
+    expect(after.body.records[0].checkOut).toBe(
+      new Date(timestamp).toISOString(),
+    );
     const requests = await request(server())
       .get('/api/requests/me')
       .set(auth(employeeToken))
