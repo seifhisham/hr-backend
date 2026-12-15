@@ -40,35 +40,36 @@ const attachments = z
 const range = (v: { from: string; to: string }) =>
   v.from <= v.to && (Date.parse(v.to) - Date.parse(v.from)) / 86400000 <= 92;
 
+const dateFields = {
+  from: dateSchema,
+  to: dateSchema,
+  reason: z.string().trim().min(5).max(500),
+  attachments,
+};
+
+export const sameDayTypes = ['sick', 'urgent', 'mission', 'excuse'] as const;
+
 export const requestSchema = z.discriminatedUnion('type', [
   z
-    .object({
-      type: z.enum(['leave', 'holiday', 'sick', 'unpaid', 'urgent', 'mission']),
-      from: dateSchema,
-      to: dateSchema,
-      reason: z.string().trim().min(5).max(500),
-      attachments,
-    })
+    .object({ type: z.enum(['leave', 'holiday', 'unpaid']), ...dateFields })
     .strict()
-    .refine(
-      (v) =>
-        v.from <= v.to &&
-        (Date.parse(v.to) - Date.parse(v.from)) / 86400000 <= 92,
-      'Select an ordered range of at most 93 days',
-    ),
+    .refine(range, 'Select an ordered range of at most 93 days'),
+  z
+    .object({ type: z.enum(['sick', 'urgent', 'mission']), ...dateFields })
+    .partial({ from: true, to: true })
+    .strict(),
   z
     .object({
       type: z.literal('excuse'),
-      from: dateSchema,
-      to: dateSchema,
+      from: dateSchema.optional(),
+      to: dateSchema.optional(),
       durationMinutes: z.number().int().min(1).max(1440),
       excuseType: z.enum(['leaving-early', 'arriving-late', 'during-shift']),
       shiftId: z.uuid(),
       reason: z.string().trim().max(120).default(''),
       attachments,
     })
-    .strict()
-    .refine(range, 'Select an ordered range of at most 93 days'),
+    .strict(),
   z
     .object({
       type: z.literal('forgotten-check-out'),

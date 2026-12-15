@@ -1,8 +1,13 @@
-import { z } from 'zod';
 import type { Attendance } from '../../attendance/types/attendance.type.js';
-import { requestSchema } from '../dto/request.dto.js';
+import type { SubmitRequestDto } from '../dto/request.dto.js';
 
-export type EmployeeRequest = z.infer<typeof requestSchema> & {
+type DatedRequest<T> = T extends { from?: string; to?: string }
+  ? T & { from: string; to: string }
+  : T;
+
+export type RequestData = DatedRequest<SubmitRequestDto>;
+
+export type EmployeeRequest = RequestData & {
   id: string;
   employeeId: string;
   employeeName: string;

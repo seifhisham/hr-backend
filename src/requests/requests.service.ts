@@ -1,10 +1,13 @@
-import { shiftDate } from '../attendance/attendance-time.js';
+import {
+  localTime,
+  minutes,
+  shiftDate,
+} from '../attendance/attendance-time.js';
 import {
   requireUnlockedPayroll,
   requireUnlockedRequest,
 } from '../payroll/payroll-lock.js';
 import { CompanyService } from '../company/company.service.js';
-import { localTime } from '../attendance/attendance-time.js';
 import {
   BadRequestException,
   ConflictException,
@@ -35,7 +38,10 @@ import type {
   RequestPageDto,
   HrRequestPageDto,
 } from './dto/request.dto.js';
-import type { EmployeeRequest } from './types/employee-request.type.js';
+import type {
+  EmployeeRequest,
+  RequestData,
+} from './types/employee-request.type.js';
 @Injectable()
 export class RequestsService {
   constructor(
@@ -276,10 +282,35 @@ export class RequestsService {
       return after;
     });
   }
-  async submitRequest(actor: Actor, input: SubmitRequestDto) {
+  async submitRequest(actor: Actor, body: SubmitRequestDto) {
     const employee = await this.employeesService.employeeActor(actor);
     if (!employee.active) throw new ForbiddenException('Employee is inactive');
     return await this.store.transaction(async () => {
+      const now = new Date();
+      let input: RequestData;
+      if (body.type === 'forgotten-check-out') {
+        input = body;
+      } else if (
+        body.type === 'leave' ||
+        body.type === 'holiday' ||
+        body.type === 'unpaid'
+      ) {
+        input = body;
+      } else {
+        const today = localTime(
+          now,
+          (await this.companyService.settings()).timezone,
+        ).date;
+        if (
+          (body.from !== undefined && body.from !== today) ||
+          (body.to !== undefined && body.to !== today)
+        ) {
+          throw new BadRequestException(
+            'This request type is only available for the submission date',
+          );
+        }
+        input = { ...body, from: today, to: today };
+      }
       let originalAttendance: Attendance | null = null;
       if (input.type === 'forgotten-check-out') {
         const row = (await this.db
@@ -289,34 +320,41 @@ export class RequestsService {
         if (row.check_out)
           throw new ConflictException('Attendance is already closed');
         originalAttendance = attendance(row);
+        const { workDate, timezone, schedule, checkIn } = originalAttendance;
+        const departure = localTime(new Date(input.proposedCheckOut), timezone);
+        const arrival = localTime(new Date(checkIn), timezone);
+        const overnight = minutes(schedule.end) < minutes(schedule.start);
+        const departureDate =
+          overnight &&
+          (arrival.date > workDate ||
+            departure.minutes < minutes(schedule.start))
+            ? shiftDate(workDate, 1)
+            : workDate;
+        if (departure.date !== departureDate) {
+          throw new BadRequestException(
+            'Departure date must match the selected attendance record',
+          );
+        }
       } else if (input.from < employee.startDate) {
         throw new BadRequestException(
           'Time off cannot begin before employment',
         );
       }
       if (input.type === 'excuse') {
-        const minutes = (value: string) =>
-          Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
-        for (
-          let date = input.from;
-          date <= input.to;
-          date = shiftDate(date, 1)
-        ) {
-          const shift = await this.schedulesService.assignedSchedule(
-            employee.id,
-            date,
+        const shift = await this.schedulesService.assignedSchedule(
+          employee.id,
+          input.from,
+        );
+        if (input.shiftId !== shift.id)
+          throw new BadRequestException(
+            'Select the assigned shift for the request date',
           );
-          if (input.shiftId !== shift.id)
-            throw new BadRequestException(
-              'Select the assigned shift for every requested date; split requests at schedule changes',
-            );
-          const length =
-            (minutes(shift.end) - minutes(shift.start) + 1440) % 1440 || 1440;
-          if (input.durationMinutes > length)
-            throw new BadRequestException(
-              'Excuse duration exceeds the shift length',
-            );
-        }
+        const length =
+          (minutes(shift.end) - minutes(shift.start) + 1440) % 1440 || 1440;
+        if (input.durationMinutes > length)
+          throw new BadRequestException(
+            'Excuse duration exceeds the shift length',
+          );
       }
       if (input.type !== 'forgotten-check-out') {
         const scope = await this.db
@@ -344,7 +382,7 @@ export class RequestsService {
         nationalId: employee.nationalId,
         status: 'pending',
         managerReview: null,
-        submittedAt: new Date().toISOString(),
+        submittedAt: now.toISOString(),
         decidedAt: null,
         decidedBy: null,
         decisionReason: null,
@@ -369,13 +407,13 @@ export class RequestsService {
   }
   private async checkExcuseAllowance(
     employeeId: string,
-    input: SubmitRequestDto,
+    input: RequestData,
     excludeId?: string,
   ) {
     if (input.type !== 'excuse') return;
     const minutesByMonth = (
       request: Extract<
-        SubmitRequestDto,
+        RequestData,
         {
           type: 'excuse';
         }
@@ -429,7 +467,7 @@ export class RequestsService {
   }
   private async checkRequestOverlap(
     employeeId: string,
-    input: SubmitRequestDto,
+    input: RequestData,
     excludeId?: string,
   ) {
     const conflicts = (

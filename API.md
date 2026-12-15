@@ -195,7 +195,7 @@ Time-off body (holiday means personal time off, not a company-wide holiday):
 { "type": "leave", "from": "2026-10-04", "to": "2026-10-05", "reason": "Family appointment" }
 ```
 
-Use `type: "holiday"` for a personal holiday. Date ranges are inclusive, ordered, at most 93 days, and cannot begin before employment. Pending/approved time-off ranges cannot overlap, including across request types. Rejected requests allow resubmission.
+Use `type: "holiday"` for a personal holiday. For `sick`, `urgent`, `mission`, and `excuse`, omit `from` and `to`. The server sets both to the submission date in the company timezone and rejects supplied dates that differ. For `leave`, `holiday`, and `unpaid`, date ranges are inclusive, ordered, at most 93 days, and cannot begin before employment. Pending/approved time-off ranges cannot overlap, including across request types. Rejected requests allow resubmission.
 
 Forgotten check-out body:
 
@@ -203,7 +203,7 @@ Forgotten check-out body:
 { "type": "forgotten-check-out", "attendanceId": "attendance-uuid", "proposedCheckOut": "2026-10-04T15:00:00Z", "reason": "Forgot to check out when leaving" }
 ```
 
-The record must be owned and open. Proposed departure accepts any date and time as an ISO 8601 timestamp with UTC or an explicit offset. Only one pending/approved request per attendance record is allowed. The response includes an attendance snapshot for HR review. If another process already closed the record, approval returns 409 and the request stays pending for HR to reject.
+The record must be owned and open. Send the proposed departure as an ISO 8601 timestamp with UTC or an explicit offset. Use the work date and timezone of the selected record. For an overnight shift, an after-midnight departure falls on the following date. Only one pending/approved request per attendance record is allowed. The response includes an attendance snapshot for HR review. If another process already closed the record, approval returns 409 and the request stays pending for HR to reject.
 
 Request and decision reasons require 5-500 characters. Responses include `id`, employee identity/name/code snapshot, submitted fields, `status`, `submittedAt`, `decidedAt`, `decidedBy` (reviewer name), `decisionReason`, and `attendance` (snapshot or null). HR/admin cannot decide their own request. Decisions are final; repeats return 409. Approval for inactive employees returns 409. Invalid bodies return 400; missing/non-owned attendance returns 404; access violations return 403.
 
@@ -264,7 +264,7 @@ Existing employee departments are imported at startup. Assign or move an employe
 
 ### Monthly Excuse allowance
 
-Each employee may reserve/use at most **240 minutes (4 hours)** through at most **3 Excuse requests per calendar month**. Pending and approved requests count together; rejected requests release the allowance. Months are determined by requested dates, not submission or decision dates. `durationMinutes` is charged for every calendar date in the inclusive range. A request spanning months counts once toward each affected month's request limit, with minutes split by dates. Exactly 240 minutes and 3 requests are permitted; attempts to exceed either return 409 without creating a request. Approval rechecks the limits while excluding the request itself. All excuse subtypes share one allowance; other request types are unaffected. Existing stored requests are preserved, but further submissions/approvals must meet the limits. The existing salary deduction policy is unchanged.
+Each employee may reserve/use at most **240 minutes (4 hours)** through at most **3 Excuse requests per calendar month**. Pending and approved requests count together; rejected requests release the allowance. New excuses are charged on the submission date in the company timezone. For historical ranges, `durationMinutes` is charged per date and each affected month counts the request once. Exactly 240 minutes and 3 requests are permitted; attempts to exceed either return 409 without creating a request. Approval rechecks the limits while excluding the request itself. All excuse subtypes share one allowance; other request types are unaffected. Existing stored requests are preserved, but further submissions/approvals must meet the limits. The existing salary deduction policy is unchanged.
 
 
 ### Request withdrawal and correction
@@ -371,7 +371,7 @@ HR/admin can approve and permanently lock a current or past month's payroll from
 - Employee responses return the schedule ID effective on today's company calendar date (or the initial assignment for a not-yet-started employee), not a future scheduled ID. `/attendance/me` returns the schedule effective on its backend `workDate`, which can differ from the calendar-date assignment during overnight transitions.
 - Shared `PATCH /api/schedules/:id` edits take effect today in company timezone; prior definitions are retained. Multiple edits on the same date replace that day's definition and remain audited. Attendance already recorded retains its snapshot. Historical missing-record reports and manual entries select the assignment/definition effective on the requested workday.
 - Schedule-assignment writes and audits commit atomically; audit failure rolls back the write. Existing employees/schedules are backfilled once from their current stored values, without inventing earlier changes. Moving employment start later than a retained assignment returns 400.
-- Excuse submission validates `shiftId` and duration against every requested date's effective assignment/definition. A range crossing different schedule IDs must be split; incorrect shift or excessive duration returns 400.
+- Excuse submission validates `shiftId` and duration against the assignment and schedule effective on the company-local submission date. An incorrect shift or excessive duration returns 400.
 
 ## Real estate sales activities
 

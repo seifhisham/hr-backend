@@ -612,6 +612,7 @@ describe('HR REST API', () => {
     }).expect(200);
     expect(saved.body.lateArrival.tiers[0].fromMinutes).toBe(1);
     expect(saved.body.updatedBy).toBeTruthy();
+    vi.setSystemTime(new Date('2026-10-06T07:00:00Z'));
     const sick = (
       await request(server())
         .post('/api/requests')
@@ -681,6 +682,7 @@ describe('HR REST API', () => {
         reason: 'Enable late-arrival deductions',
       })
       .expect(200);
+    vi.setSystemTime(new Date('2026-10-06T07:00:00Z'));
     const sick = (
       await request(server())
         .post('/api/requests')
@@ -1827,6 +1829,7 @@ describe('HR REST API', () => {
         .send({ email: other.email, password: employeePassword })
         .expect(201)
     ).body.token;
+    vi.setSystemTime(new Date('2026-10-05T07:00:00Z'));
     const created = await request(server())
       .post('/api/requests')
       .set(auth(employeeToken))
@@ -2068,6 +2071,7 @@ describe('HR REST API', () => {
     }
   });
   it('withdraws pending excuses, releases the allowance, and preserves an audit trail', async () => {
+    vi.setSystemTime(new Date('2026-10-05T07:00:00Z'));
     const payload = {
       type: 'excuse',
       from: '2026-10-05',
@@ -2211,6 +2215,7 @@ describe('HR REST API', () => {
       'during-shift',
     ].entries()) {
       const date = `2026-10-0${index + 5}`;
+      vi.setSystemTime(new Date(`${date}T07:00:00Z`));
       const result = await request(server())
         .post('/api/requests')
         .set(auth(employeeToken))
@@ -2225,6 +2230,7 @@ describe('HR REST API', () => {
         .expect(201);
       ids.push(result.body.id);
     }
+    vi.setSystemTime(new Date('2026-10-08T07:00:00Z'));
     const fourth = {
       type: 'excuse',
       from: '2026-10-08',
@@ -2264,60 +2270,14 @@ describe('HR REST API', () => {
       .expect(200);
     expect(rows.body.length).toBe(4);
   });
-  it('enforces the 240-minute cap even below 3 requests and counts every date', async () => {
+  it('enforces the 240-minute cap even below 3 requests and resets each calendar month', async () => {
     const payload = {
       type: 'excuse',
-      from: '2026-10-05',
-      to: '2026-10-06',
-      durationMinutes: 121,
+      durationMinutes: 240,
       excuseType: 'leaving-early',
       shiftId: schedule.id,
     };
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send(payload)
-      .expect(409);
-    const result = await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({ ...payload, durationMinutes: 120 })
-      .expect(201);
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({
-        ...payload,
-        from: '2026-10-07',
-        to: '2026-10-07',
-        durationMinutes: 1,
-      })
-      .expect(409);
-    await request(server())
-      .patch(`/api/requests/${result.body.id}/decision`)
-      .set(auth(adminToken))
-      .send({ status: 'approved', reason: 'Verified excuse' })
-      .expect(200);
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({
-        type: 'sick',
-        from: '2026-10-07',
-        to: '2026-10-07',
-        reason: 'Medical appointment',
-      })
-      .expect(201);
-  });
-  it('splits excuse minutes across calendar months and resets each monthly allowance', async () => {
-    const payload = {
-      type: 'excuse',
-      from: '2026-10-31',
-      to: '2026-11-01',
-      durationMinutes: 120,
-      excuseType: 'leaving-early',
-      shiftId: schedule.id,
-    };
+    vi.setSystemTime(new Date('2026-10-31T12:00:00Z'));
     await request(server())
       .post('/api/requests')
       .set(auth(employeeToken))
@@ -2326,32 +2286,13 @@ describe('HR REST API', () => {
     await request(server())
       .post('/api/requests')
       .set(auth(employeeToken))
-      .send({ ...payload, from: '2026-11-02', to: '2026-11-02' })
-      .expect(201);
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({
-        ...payload,
-        from: '2026-11-03',
-        to: '2026-11-03',
-        durationMinutes: 1,
-      })
+      .send({ ...payload, excuseType: 'arriving-late', durationMinutes: 1 })
       .expect(409);
+    vi.setSystemTime(new Date('2026-11-01T06:00:00Z'));
     await request(server())
       .post('/api/requests')
       .set(auth(employeeToken))
-      .send({ ...payload, from: '2026-10-30', to: '2026-10-30' })
-      .expect(201);
-    await request(server())
-      .post('/api/requests')
-      .set(auth(employeeToken))
-      .send({
-        ...payload,
-        from: '2026-12-01',
-        to: '2026-12-01',
-        durationMinutes: 240,
-      })
+      .send(payload)
       .expect(201);
   });
   it('lists manual deductions by recording date in company timezone, with HR access only', async () => {
@@ -2503,6 +2444,7 @@ describe('HR REST API', () => {
   it.each(['sick', 'unpaid', 'urgent', 'mission'])(
     'submits and approves %s requests with the applicable salary deduction policy',
     async (type) => {
+      vi.setSystemTime(new Date('2026-10-05T07:00:00Z'));
       const created = await request(server())
         .post('/api/requests')
         .set(auth(employeeToken))
@@ -2529,6 +2471,7 @@ describe('HR REST API', () => {
     },
   );
   it('persists excuse details and attachments without turning a partial excuse into full-day leave', async () => {
+    vi.setSystemTime(new Date('2026-10-05T07:00:00Z'));
     const payload = {
       type: 'excuse',
       from: '2026-10-05',
@@ -2578,6 +2521,7 @@ describe('HR REST API', () => {
     expect(report.body[0].status).toBe('No record');
   });
   it('rejects invalid excuse fields, dates, durations and attachments', async () => {
+    vi.setSystemTime(new Date('2026-10-05T07:00:00Z'));
     const payload = {
       type: 'excuse',
       from: '2026-10-05',
@@ -2866,6 +2810,7 @@ describe('HR REST API', () => {
         scheduleEffectiveFrom: '2026-10-05',
       })
       .expect(200);
+    vi.setSystemTime(new Date('2026-10-05T07:00:00Z'));
     const excuse = {
       type: 'excuse',
       from: '2026-10-05',
@@ -2882,7 +2827,7 @@ describe('HR REST API', () => {
     await request(server())
       .post('/api/requests')
       .set(auth(employeeToken))
-      .send({ ...excuse, from: '2026-10-04', shiftId: schedule.id })
+      .send({ ...excuse, shiftId: schedule.id })
       .expect(400);
   });
   it('generates sequential employee numbers and preserves them on edits', async () => {
@@ -3474,7 +3419,32 @@ describe('HR REST API', () => {
       .expect(200);
     expect(report.body[0].status).toBe('No record');
   });
-  it.each(['2026-10-04T21:30:00Z', '2026-10-04T14:00:00Z'])(
+  it.each(['sick', 'urgent', 'mission', 'excuse'])(
+    'uses the company submission date for %s',
+    async (type) => {
+      vi.setSystemTime(new Date('2026-10-04T22:30:00Z'));
+      const body = {
+        type,
+        reason: 'Same-day request',
+        ...(type === 'excuse'
+          ? { durationMinutes: 15, excuseType: 'arriving-late', shiftId: employee.scheduleId }
+          : {}),
+      };
+      await request(server())
+        .post('/api/requests')
+        .set(auth(employeeToken))
+        .send({ ...body, from: '2026-10-04', to: '2026-10-05' })
+        .expect(400);
+      const response = await request(server())
+        .post('/api/requests')
+        .set(auth(employeeToken))
+        .send(body)
+        .expect(201);
+      expect(response.body.from).toBe('2026-10-05');
+      expect(response.body.to).toBe(response.body.from);
+    },
+  );
+  it.each(['2026-10-04T20:30:00Z', '2026-10-04T14:00:00Z'])(
     'accepts a daytime forgotten check-out for %s',
     async (proposedCheckOut) => {
       const record = (
@@ -3500,16 +3470,18 @@ describe('HR REST API', () => {
       await request(server())
         .post('/api/requests')
         .set(auth(employeeToken))
+        .send({ ...body, proposedCheckOut: '2026-10-04T21:30:00Z' })
+        .expect(400);
+      await request(server())
+        .post('/api/requests')
+        .set(auth(employeeToken))
         .send({ ...body, proposedCheckOut })
         .expect(201);
     },
   );
   it.each([
     '2026-10-06T06:00:00+03:00',
-    '2026-10-07T09:00:00Z',
-    '2026-10-07T03:00:00Z',
-    '2026-10-04T06:00:00Z',
-    '2026-10-05T01:30:00+03:00',
+    '2026-10-05T23:30:00+03:00',
   ])('approves and audits forgotten check-out for %s', async (timestamp) => {
     const nightShift = (
       await request(server())
